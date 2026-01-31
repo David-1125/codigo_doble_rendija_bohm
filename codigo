@@ -1,0 +1,131 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.integrate import odeint
+
+# 1. Configuración del Sistema (Unidades Atómicas)
+hbar = 1.0   # Constante de Planck reducida
+m = 1.0      # Masa de la partícula
+sigma0 = 0.5 # Ancho inicial del paquete
+v0 = 10.0    # Velocidad inicial en Y
+d = 2.0      # Mitad de la distancia entre rendijas
+k0 = m * v0 / hbar # Número de onda
+
+# Parámetros de simulación
+t_max = 2.5        # Tiempo total de vuelo
+steps = 500        # Pasos de tiempo
+num_particles = 60 # Número de trayectorias
+
+# 2. Definición de la Física (Mecánica Bohmiana)
+
+def get_wavepacket(x, y, t, x_c):
+    """
+    Calcula un paquete de onda Gaussiano individual y sus derivadas.
+    x_c: posición central inicial en x (posición de la rendija)
+    """
+    # Ancho del paquete dependiente del tiempo
+    sigma_t_sq = sigma0**2 + 1j * hbar * t / (2 * m)
+
+    # Exponente gaussiano
+    exponent = -((x - x_c)**2 + (y - v0 * t)**2) / (4 * sigma_t_sq)
+
+    # Fase de onda plana
+    plane_wave = 1j * (k0 * y - (hbar * k0**2 / (2 * m)) * t)
+
+    # Función de onda (no normalizada)
+    psi = np.exp(exponent + plane_wave) / np.sqrt(sigma_t_sq)
+
+    # Derivadas analíticas
+    dpsi_dx = psi * (-(x - x_c) / (2 * sigma_t_sq))
+    dpsi_dy = psi * (-(y - v0 * t) / (2 * sigma_t_sq) + 1j * k0)
+
+    return psi, dpsi_dx, dpsi_dy
+
+def bohmian_velocity(pos, t):
+    """
+    Calcula el campo de velocidades v = (hbar/m) * Im(grad(psi) / psi)
+    """
+    x, y = pos
+
+    # Superposición de dos paquetes (Rendija 1 y Rendija 2)
+    psi1, dx1, dy1 = get_wavepacket(x, y, t, -d)
+    psi2, dx2, dy2 = get_wavepacket(x, y, t, d)
+
+    psi_total = psi1 + psi2
+    dpsi_dx_total = dx1 + dx2
+    dpsi_dy_total = dy1 + dy2
+
+    # Evitar división por cero
+    if np.abs(psi_total) < 1e-12:
+        return [0.0, v0]
+
+    # Ecuación de Guía
+    grad_psi_over_psi_x = dpsi_dx_total / psi_total
+    grad_psi_over_psi_y = dpsi_dy_total / psi_total
+
+    vx = (hbar / m) * np.imag(grad_psi_over_psi_x)
+    vy = (hbar / m) * np.imag(grad_psi_over_psi_y)
+
+    return [vx, vy]
+
+# 3. Simulación de Trayectorias
+
+# Condiciones iniciales
+initial_positions_x = np.concatenate([
+    np.random.normal(-d, sigma0/2, num_particles // 2),
+    np.random.normal(d, sigma0/2, num_particles // 2)
+])
+initial_positions_y = np.zeros_like(initial_positions_x)
+
+time_grid = np.linspace(0, t_max, steps)
+trajectories = []
+
+print("Calculando trayectorias... (Esto puede tomar unos segundos)")
+
+for i, x0 in enumerate(initial_positions_x):
+    y0 = initial_positions_y[i]
+    # Integración de la ecuación diferencial
+    sol = odeint(bohmian_velocity, [x0, y0], time_grid)
+    trajectories.append(sol)
+
+# 4. Visualización
+
+plt.figure(figsize=(10, 8))
+ax = plt.gca()
+
+# Dibujar Trayectorias
+for traj in trajectories:
+    ax.plot(traj[:, 0], traj[:, 1], 'k-', linewidth=0.8, alpha=0.6)
+
+# Calcular densidad de probabilidad final
+grid_x = np.linspace(-10, 10, 200)
+grid_y = np.linspace(0, v0*t_max, 200)
+X, Y = np.meshgrid(grid_x, grid_y)
+
+# Estética
+plt.title(r'Trayectorias Bohmianas: Experimento de la Doble Rendija', fontsize=18)
+plt.xlabel(r'Posición Transversal ($x$)', fontsize=14)
+plt.ylabel(r'Dirección de Propagación ($y$)', fontsize=14)
+plt.tick_params(axis='both', which='major', labelsize=12)
+
+# Dibujar las "Rendijas"
+plt.plot([-d, -d], [-1, 0], 'r-', linewidth=3, alpha=0.6)
+plt.plot([d, d], [-1, 0], 'r-', linewidth=3, alpha=0.6)
+plt.text(-d, -2, "Rendija 1", ha='center', color='red', fontsize=12)
+plt.text(d, -2, "Rendija 2", ha='center', color='red', fontsize=12)
+
+# Límites
+plt.xlim(-8, 8)
+plt.ylim(-1, v0*t_max + 2)
+plt.grid(True, linestyle='--', alpha=0.4)
+
+# Texto de Interferencua
+plt.text(0, v0*t_max/2, "Zona de Interferencia\n(Nótese la no interferencia)",
+         ha='center', va='center', bbox=dict(facecolor='lightgray', alpha=0.7, edgecolor='none'), fontsize=14)
+
+plt.tight_layout()
+
+# Guardar la figura antes de mostrarla
+plt.savefig('doble_rendija_bohmiana.png', dpi=300, bbox_inches='tight')
+print("Gráfica guardada como 'doble_rendija_bohmiana.png'")
+
+plt.show()
